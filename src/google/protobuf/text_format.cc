@@ -2164,8 +2164,13 @@ TextFormat::Printer::Printer()
 }
 
 void TextFormat::Printer::SetUseUtf8StringEscaping(bool as_utf8) {
-  SetDefaultFieldValuePrinter(as_utf8 ? new FastFieldValuePrinterUtf8Escaping()
-                                      : new DebugStringFieldValuePrinter());
+  if (as_utf8) {
+    default_field_value_printer_ =
+        std::make_unique<FastFieldValuePrinterUtf8Escaping>();
+  } else {
+    default_field_value_printer_ =
+        std::make_unique<DebugStringFieldValuePrinter>();
+  }
 }
 
 void TextFormat::Printer::SetDefaultFieldValuePrinter(

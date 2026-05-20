@@ -1987,7 +1987,7 @@ Symbol DescriptorPool::Tables::FindByNameHelper(const DescriptorPool* pool,
                                                 absl::string_view name) {
   if (pool->mutex_ != nullptr) {
     // Fast path: the Symbol is already cached.  This is just a hash lookup.
-    absl::ReaderMutexLock lock(pool->mutex_);
+    absl::ReaderMutexLock lock(pool->mutex_.get());
     if (known_bad_symbols_.empty() && known_bad_files_.empty()) {
       Symbol result = FindSymbol(name);
       if (!result.IsNull()) return result;
@@ -1996,7 +1996,7 @@ Symbol DescriptorPool::Tables::FindByNameHelper(const DescriptorPool* pool,
   DescriptorPool::DeferredValidation deferred_validation(pool);
   Symbol result;
   {
-    absl::MutexLockMaybe lock(pool->mutex_);
+    absl::MutexLockMaybe lock(pool->mutex_.get());
     if (pool->fallback_database_ != nullptr) {
       known_bad_symbols_.clear();
       known_bad_files_.clear();
@@ -2173,7 +2173,7 @@ FileDescriptorTables::FindEnumValueByNumberCreatingIfUnknown(
 
     {
       // Must lock the pool because we will do allocations in the shared arena.
-      absl::MutexLockMaybe l2(pool->mutex_);
+      absl::MutexLockMaybe l2(pool->mutex_.get());
       alloc.FinalizePlanning(tables);
     }
     EnumValueDescriptor* result = alloc.AllocateArray<EnumValueDescriptor>(1);
@@ -2395,7 +2395,7 @@ DescriptorPool::DescriptorPool()
 
 DescriptorPool::DescriptorPool(DescriptorDatabase* fallback_database,
                                ErrorCollector* error_collector)
-    : mutex_(new absl::Mutex),
+    : mutex_(std::make_unique<absl::Mutex>()),
       fallback_database_(fallback_database),
       default_error_collector_(error_collector),
       underlay_(nullptr),
@@ -2424,9 +2424,7 @@ DescriptorPool::DescriptorPool(const DescriptorPool* underlay)
       deprecated_legacy_json_field_conflicts_(false),
       enforce_naming_style_(false) {}
 
-DescriptorPool::~DescriptorPool() {
-  if (mutex_ != nullptr) delete mutex_;
-}
+DescriptorPool::~DescriptorPool() = default;
 
 // DescriptorPool::BuildFile() defined later.
 // DescriptorPool::BuildFileCollectingErrors() defined later.
@@ -2460,7 +2458,7 @@ bool DescriptorPool::IsReadyForCheckingDescriptorExtDecl(
 void DescriptorPool::ClearDirectInputFiles() { direct_input_files_.clear(); }
 
 bool DescriptorPool::InternalIsFileLoaded(absl::string_view filename) const {
-  absl::MutexLockMaybe lock(mutex_);
+  absl::MutexLockMaybe lock(mutex_.get());
   return tables_->FindFile(filename) != nullptr;
 }
 
@@ -2532,7 +2530,7 @@ void DescriptorPool::InternalAddGeneratedFile(
   // Therefore, when we parse one, we have to be very careful to avoid using
   // any descriptor-based operations, since this might cause infinite recursion
   // or deadlock.
-  absl::MutexLockMaybe lock(internal_generated_pool()->mutex_);
+  absl::MutexLockMaybe lock(internal_generated_pool()->mutex_.get());
   ABSL_CHECK(GeneratedDatabase()->Add(encoded_file_descriptor, size));
 }
 
@@ -2548,7 +2546,7 @@ const FileDescriptor* DescriptorPool::FindFileByName(
   DeferredValidation deferred_validation(this);
   const FileDescriptor* result = nullptr;
   {
-    absl::MutexLockMaybe lock(mutex_);
+    absl::MutexLockMaybe lock(mutex_.get());
     if (fallback_database_ != nullptr) {
       tables_->known_bad_symbols_.clear();
       tables_->known_bad_files_.clear();
@@ -2574,7 +2572,7 @@ const FileDescriptor* DescriptorPool::FindFileContainingSymbol(
   const FileDescriptor* file_result = nullptr;
   DeferredValidation deferred_validation(this);
   {
-    absl::MutexLockMaybe lock(mutex_);
+    absl::MutexLockMaybe lock(mutex_.get());
     if (fallback_database_ != nullptr) {
       tables_->known_bad_symbols_.clear();
       tables_->known_bad_files_.clear();
@@ -2654,7 +2652,7 @@ const FieldDescriptor* DescriptorPool::FindExtensionByNumber(
   // A faster path to reduce lock contention in finding extensions, assuming
   // most extensions will be cache hit.
   if (mutex_ != nullptr) {
-    absl::ReaderMutexLock lock(mutex_);
+    absl::ReaderMutexLock lock(mutex_.get());
     const FieldDescriptor* result = tables_->FindExtension(extendee, number);
     if (result != nullptr) {
       return result;
@@ -2663,7 +2661,7 @@ const FieldDescriptor* DescriptorPool::FindExtensionByNumber(
   const FieldDescriptor* result = nullptr;
   DeferredValidation deferred_validation(this);
   {
-    absl::MutexLockMaybe lock(mutex_);
+    absl::MutexLockMaybe lock(mutex_.get());
     if (fallback_database_ != nullptr) {
       tables_->known_bad_symbols_.clear();
       tables_->known_bad_files_.clear();
@@ -2738,7 +2736,7 @@ void DescriptorPool::FindAllExtensions(
   DeferredValidation deferred_validation(this);
   std::vector<const FieldDescriptor*> extensions;
   {
-    absl::MutexLockMaybe lock(mutex_);
+    absl::MutexLockMaybe lock(mutex_.get());
     if (fallback_database_ != nullptr) {
       tables_->known_bad_symbols_.clear();
       tables_->known_bad_files_.clear();
@@ -5303,7 +5301,7 @@ Symbol DescriptorBuilder::FindSymbolNotEnforcingDepsHelper(
     const DescriptorPool* pool, const absl::string_view name, bool build_it) {
   // If we are looking at an underlay, we must lock its mutex_, since we are
   // accessing the underlay's tables_ directly.
-  absl::MutexLockMaybe lock((pool == pool_) ? nullptr : pool->mutex_);
+  absl::MutexLockMaybe lock((pool == pool_) ? nullptr : pool->mutex_.get());
 
   Symbol result = pool->tables_->FindSymbol(name);
   if (result.IsNull() && pool->underlay_ != nullptr) {
@@ -5496,7 +5494,7 @@ static bool ValidateQualifiedName(absl::string_view name) {
 
 Symbol DescriptorPool::NewPlaceholder(absl::string_view name,
                                       PlaceholderType placeholder_type) const {
-  absl::MutexLockMaybe lock(mutex_);
+  absl::MutexLockMaybe lock(mutex_.get());
   return NewPlaceholderWithMutexHeld(name, placeholder_type);
 }
 
@@ -5628,7 +5626,7 @@ Symbol DescriptorPool::NewPlaceholderWithMutexHeld(
 
 FileDescriptor* DescriptorPool::NewPlaceholderFile(
     const absl::string_view name) const {
-  absl::MutexLockMaybe lock(mutex_);
+  absl::MutexLockMaybe lock(mutex_.get());
   internal::FlatAllocator alloc;
   alloc.PlanArray<FileDescriptor>(1);
   alloc.PlanArray<std::string>(1);

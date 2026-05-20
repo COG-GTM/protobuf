@@ -2774,7 +2774,7 @@ class PROTOBUF_EXPORT DescriptorPool {
 
   // If fallback_database_ is nullptr, this is nullptr.  Otherwise, this is a
   // mutex which must be locked while accessing tables_.
-  absl::Mutex* mutex_;
+  std::unique_ptr<absl::Mutex> mutex_;
 
   // See constructor.
   DescriptorDatabase* fallback_database_;
