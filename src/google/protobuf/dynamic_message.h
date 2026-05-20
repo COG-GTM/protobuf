@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -120,7 +121,7 @@ class PROTOBUF_EXPORT DynamicMessageFactory : public MessageFactory {
   bool delegate_to_generated_factory_;
 
   struct TypeInfo;
-  absl::flat_hash_map<const Descriptor*, const TypeInfo*> prototypes_;
+  absl::flat_hash_map<const Descriptor*, std::unique_ptr<TypeInfo>> prototypes_;
   mutable absl::Mutex prototypes_mutex_;
 
   friend class DynamicMessage;

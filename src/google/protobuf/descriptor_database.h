@@ -331,7 +331,10 @@ class PROTOBUF_EXPORT EncodedDescriptorDatabase : public DescriptorDatabase {
   // Keep DescriptorIndex by pointer to hide the implementation to keep a
   // cleaner header.
   std::unique_ptr<DescriptorIndex> index_;
-  std::vector<void*> files_to_delete_;
+  struct RawMemoryDeleter {
+    void operator()(void* p) const noexcept { ::operator delete(p); }
+  };
+  std::vector<std::unique_ptr<char, RawMemoryDeleter>> files_to_delete_;
 
   // If encoded_file.first is non-nullptr, parse the data into *output and
   // return true, otherwise return false.

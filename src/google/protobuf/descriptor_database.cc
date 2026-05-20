@@ -604,10 +604,12 @@ bool EncodedDescriptorDatabase::Add(
 
 bool EncodedDescriptorDatabase::AddCopy(
     const void* PROTOBUF_NONNULL encoded_file_descriptor, int size) {
-  void* copy = internal::Allocate(size);
-  memcpy(copy, encoded_file_descriptor, size);
-  files_to_delete_.push_back(copy);
-  return Add(copy, size);
+  auto copy = std::unique_ptr<char, RawMemoryDeleter>(
+      static_cast<char*>(internal::Allocate(size)));
+  memcpy(copy.get(), encoded_file_descriptor, size);
+  const void* ptr = copy.get();
+  files_to_delete_.push_back(std::move(copy));
+  return Add(ptr, size);
 }
 
 bool EncodedDescriptorDatabase::FindFileByName(
@@ -923,11 +925,7 @@ bool EncodedDescriptorDatabase::MaybeParse(
 EncodedDescriptorDatabase::EncodedDescriptorDatabase()
     : index_(new DescriptorIndex()) {}
 
-EncodedDescriptorDatabase::~EncodedDescriptorDatabase() {
-  for (void* p : files_to_delete_) {
-    operator delete(p);
-  }
-}
+EncodedDescriptorDatabase::~EncodedDescriptorDatabase() = default;
 
 // ===================================================================
 

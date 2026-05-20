@@ -860,11 +860,7 @@ DynamicMessageFactory::DynamicMessageFactory(
     const DescriptorPool* PROTOBUF_NONNULL pool)
     : pool_(pool), delegate_to_generated_factory_(false) {}
 
-DynamicMessageFactory::~DynamicMessageFactory() {
-  for (auto iter = prototypes_.begin(); iter != prototypes_.end(); ++iter) {
-    delete iter->second;
-  }
-}
+DynamicMessageFactory::~DynamicMessageFactory() = default;
 
 const Message* PROTOBUF_NONNULL
 DynamicMessageFactory::GetPrototype(const Descriptor* PROTOBUF_NONNULL type) {
@@ -882,14 +878,15 @@ const Message* DynamicMessageFactory::GetPrototypeNoLock(
     // Otherwise, we will create it dynamically so keep going.
   }
 
-  const TypeInfo** target = &prototypes_[type];
-  if (*target != nullptr) {
+  auto& entry = prototypes_[type];
+  if (entry != nullptr) {
     // Already exists.
-    return static_cast<const Message*>((*target)->class_data.prototype);
+    return static_cast<const Message*>(entry->class_data.prototype);
   }
 
-  TypeInfo* type_info = new TypeInfo;
-  *target = type_info;
+  auto type_info_owned = std::make_unique<TypeInfo>();
+  TypeInfo* type_info = type_info_owned.get();
+  entry = std::move(type_info_owned);
 
   type_info->class_data.descriptor = type;
   type_info->class_data.is_dynamic = true;

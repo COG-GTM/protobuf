@@ -730,8 +730,8 @@ class PROTOBUF_EXPORT MessageDifferencer {
     // helper function for PrintPath that contains logic for printing maps
     void PrintMapKey(bool left_side, const SpecificField& specific_field);
 
+    std::unique_ptr<io::Printer> owned_printer_;
     io::Printer* printer_;
-    bool delete_printer_;
     bool report_modified_aggregates_;
     const Message* message1_;
     const Message* message2_;
@@ -944,12 +944,11 @@ class PROTOBUF_EXPORT MessageDifferencer {
   absl::flat_hash_map<const FieldDescriptor*, RepeatedFieldComparison>
       repeated_field_comparisons_;
   // Keeps track of MapKeyComparators that are created within
-  // MessageDifferencer. These MapKeyComparators should be deleted
-  // before MessageDifferencer is destroyed.
+  // MessageDifferencer. Owned via unique_ptr for automatic cleanup.
   // When TreatAsMap or TreatAsMapWithMultipleFieldsAsKey is called, we don't
   // store the supplied FieldDescriptors directly. Instead, a new
   // MapKeyComparator is created for comparison purpose.
-  std::vector<MapKeyComparator*> owned_key_comparators_;
+  std::vector<std::unique_ptr<MapKeyComparator>> owned_key_comparators_;
   absl::flat_hash_map<const FieldDescriptor*, const MapKeyComparator*>
       map_field_key_comparator_;
   MapEntryKeyComparator map_entry_key_comparator_;

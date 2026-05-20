@@ -312,11 +312,7 @@ MessageDifferencer::MessageDifferencer()
       match_indices_for_smart_list_callback_(
           MatchIndicesPostProcessorForSmartList) {}
 
-MessageDifferencer::~MessageDifferencer() {
-  for (MapKeyComparator* comparator : owned_key_comparators_) {
-    delete comparator;
-  }
-}
+MessageDifferencer::~MessageDifferencer() = default;
 
 void MessageDifferencer::set_field_comparator(FieldComparator* comparator) {
   ABSL_CHECK(comparator) << "Field comparator can't be nullptr.";
@@ -413,10 +409,9 @@ void MessageDifferencer::TreatAsMap(const FieldDescriptor* field,
       << "Cannot treat the same field as both "
       << repeated_field_comparisons_[field]
       << " and MAP. Field name is: " << field->full_name();
-  MapKeyComparator* key_comparator =
-      new MultipleFieldsMapKeyComparator(this, key);
-  owned_key_comparators_.push_back(key_comparator);
-  map_field_key_comparator_[field] = key_comparator;
+  owned_key_comparators_.push_back(
+      std::make_unique<MultipleFieldsMapKeyComparator>(this, key));
+  map_field_key_comparator_[field] = owned_key_comparators_.back().get();
 }
 
 void MessageDifferencer::TreatAsMapWithMultipleFieldsAsKey(
@@ -460,10 +455,9 @@ void MessageDifferencer::TreatAsMapWithMultipleFieldPathsAsKey(
       << "Cannot treat the same field as both "
       << repeated_field_comparisons_[field]
       << " and MAP. Field name is: " << field->full_name();
-  MapKeyComparator* key_comparator =
-      new MultipleFieldsMapKeyComparator(this, key_field_paths);
-  owned_key_comparators_.push_back(key_comparator);
-  map_field_key_comparator_[field] = key_comparator;
+  owned_key_comparators_.push_back(
+      std::make_unique<MultipleFieldsMapKeyComparator>(this, key_field_paths));
+  map_field_key_comparator_[field] = owned_key_comparators_.back().get();
 }
 
 void MessageDifferencer::TreatAsMapUsingKeyComparator(
@@ -2077,22 +2071,20 @@ MessageDifferencer::IgnoreCriteria::~IgnoreCriteria() = default;
 // printer, we don't know its delimiter.
 MessageDifferencer::StreamReporter::StreamReporter(
     io::ZeroCopyOutputStream* output)
-    : printer_(new io::Printer(output, '$')),
-      delete_printer_(true),
+    : owned_printer_(std::make_unique<io::Printer>(output, '$')),
+      printer_(owned_printer_.get()),
       report_modified_aggregates_(false),
       message1_(nullptr),
       message2_(nullptr) {}
 
 MessageDifferencer::StreamReporter::StreamReporter(io::Printer* printer)
-    : printer_(printer),
-      delete_printer_(false),
+    : owned_printer_(nullptr),
+      printer_(printer),
       report_modified_aggregates_(false),
       message1_(nullptr),
       message2_(nullptr) {}
 
-MessageDifferencer::StreamReporter::~StreamReporter() {
-  if (delete_printer_) delete printer_;
-}
+MessageDifferencer::StreamReporter::~StreamReporter() = default;
 
 void MessageDifferencer::StreamReporter::PrintPath(
     const std::vector<SpecificField>& field_path, bool left_side) {
@@ -2362,7 +2354,9 @@ void MessageDifferencer::StreamReporter::ReportUnknownFieldIgnored(
 MessageDifferencer::MapKeyComparator*
 MessageDifferencer::CreateMultipleFieldsMapKeyComparator(
     const std::vector<std::vector<const FieldDescriptor*> >& key_field_paths) {
-  return new MultipleFieldsMapKeyComparator(this, key_field_paths);
+  owned_key_comparators_.push_back(
+      std::make_unique<MultipleFieldsMapKeyComparator>(this, key_field_paths));
+  return owned_key_comparators_.back().get();
 }
 
 }  // namespace util
