@@ -14,6 +14,7 @@
 #ifndef GOOGLE_PROTOBUF_COMPILER_IMPORTER_H__
 #define GOOGLE_PROTOBUF_COMPILER_IMPORTER_H__
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -321,12 +322,16 @@ class PROTOBUF_EXPORT DiskSourceTree : public SourceTree {
   std::string last_error_message_;
 
   // Like Open(), but returns the on-disk path in disk_file if disk_file is
-  // non-NULL and the file could be successfully opened.
-  io::ZeroCopyInputStream* OpenVirtualFile(absl::string_view virtual_file,
-                                           std::string* disk_file);
+  // non-NULL and the file could be successfully opened.  Returns null if the
+  // file could not be opened; ownership of the stream is transferred to the
+  // caller.
+  std::unique_ptr<io::ZeroCopyInputStream> OpenVirtualFile(
+      absl::string_view virtual_file, std::string* disk_file);
 
-  // Like Open() but given the actual on-disk path.
-  io::ZeroCopyInputStream* OpenDiskFile(absl::string_view filename);
+  // Like Open() but given the actual on-disk path.  Returns null if the file
+  // could not be opened; ownership of the stream is transferred to the caller.
+  std::unique_ptr<io::ZeroCopyInputStream> OpenDiskFile(
+      absl::string_view filename);
 };
 
 }  // namespace compiler
