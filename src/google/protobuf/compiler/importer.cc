@@ -498,7 +498,7 @@ DiskSourceTree::DiskFileToVirtualFile(absl::string_view disk_file,
   // Verify that we can open the file.  Note that this also has the side-effect
   // of verifying that we are not canonicalizing away any non-existent
   // directories.
-  std::unique_ptr<io::ZeroCopyInputStream> stream(OpenDiskFile(disk_file));
+  std::unique_ptr<io::ZeroCopyInputStream> stream = OpenDiskFile(disk_file);
   if (stream == nullptr) {
     return CANNOT_OPEN;
   }
@@ -508,20 +508,22 @@ DiskSourceTree::DiskFileToVirtualFile(absl::string_view disk_file,
 
 bool DiskSourceTree::VirtualFileToDiskFile(absl::string_view virtual_file,
                                            std::string* disk_file) {
-  std::unique_ptr<io::ZeroCopyInputStream> stream(
-      OpenVirtualFile(virtual_file, disk_file));
+  std::unique_ptr<io::ZeroCopyInputStream> stream =
+      OpenVirtualFile(virtual_file, disk_file);
   return stream != nullptr;
 }
 
 io::ZeroCopyInputStream* DiskSourceTree::Open(absl::string_view filename) {
-  return OpenVirtualFile(filename, nullptr);
+  // The SourceTree interface transfers ownership of the returned stream to the
+  // caller via a raw pointer, so release it from the unique_ptr here.
+  return OpenVirtualFile(filename, nullptr).release();
 }
 
 std::string DiskSourceTree::GetLastErrorMessage() {
   return last_error_message_;
 }
 
-io::ZeroCopyInputStream* DiskSourceTree::OpenVirtualFile(
+std::unique_ptr<io::ZeroCopyInputStream> DiskSourceTree::OpenVirtualFile(
     absl::string_view virtual_file, std::string* disk_file) {
   if (virtual_file != CanonicalizePath(virtual_file) ||
       ContainsParentReference(virtual_file)) {
@@ -538,7 +540,8 @@ io::ZeroCopyInputStream* DiskSourceTree::OpenVirtualFile(
     std::string temp_disk_file;
     if (ApplyMapping(virtual_file, mapping.virtual_path, mapping.disk_path,
                      &temp_disk_file)) {
-      io::ZeroCopyInputStream* stream = OpenDiskFile(temp_disk_file);
+      std::unique_ptr<io::ZeroCopyInputStream> stream =
+          OpenDiskFile(temp_disk_file);
       if (stream != nullptr) {
         if (disk_file != nullptr) {
           *disk_file = temp_disk_file;
@@ -558,7 +561,7 @@ io::ZeroCopyInputStream* DiskSourceTree::OpenVirtualFile(
   return nullptr;
 }
 
-io::ZeroCopyInputStream* DiskSourceTree::OpenDiskFile(
+std::unique_ptr<io::ZeroCopyInputStream> DiskSourceTree::OpenDiskFile(
     absl::string_view filename) {
   struct stat sb;
   int ret = 0;
@@ -581,7 +584,7 @@ io::ZeroCopyInputStream* DiskSourceTree::OpenDiskFile(
     file_descriptor = open(std::string(filename).c_str(), O_RDONLY);
   } while (file_descriptor < 0 && errno == EINTR);
   if (file_descriptor >= 0) {
-    io::FileInputStream* result = new io::FileInputStream(file_descriptor);
+    auto result = std::make_unique<io::FileInputStream>(file_descriptor);
     result->SetCloseOnDelete(true);
     return result;
   } else {
