@@ -187,18 +187,13 @@ int CopyingInputStream::Skip(int count) {
 CopyingInputStreamAdaptor::CopyingInputStreamAdaptor(
     CopyingInputStream* copying_stream, int block_size)
     : copying_stream_(copying_stream),
-      owns_copying_stream_(false),
       failed_(false),
       position_(0),
       buffer_size_(block_size > 0 ? block_size : kDefaultBlockSize),
       buffer_used_(0),
       backup_bytes_(0) {}
 
-CopyingInputStreamAdaptor::~CopyingInputStreamAdaptor() {
-  if (owns_copying_stream_) {
-    delete copying_stream_;
-  }
-}
+CopyingInputStreamAdaptor::~CopyingInputStreamAdaptor() = default;
 
 bool CopyingInputStreamAdaptor::Next(const void** data, int* size) {
   if (failed_) {
@@ -289,18 +284,12 @@ void CopyingInputStreamAdaptor::FreeBuffer() {
 CopyingOutputStreamAdaptor::CopyingOutputStreamAdaptor(
     CopyingOutputStream* copying_stream, int block_size)
     : copying_stream_(copying_stream),
-      owns_copying_stream_(false),
       failed_(false),
       position_(0),
       buffer_size_(block_size > 0 ? block_size : kDefaultBlockSize),
       buffer_used_(0) {}
 
-CopyingOutputStreamAdaptor::~CopyingOutputStreamAdaptor() {
-  WriteBuffer();
-  if (owns_copying_stream_) {
-    delete copying_stream_;
-  }
-}
+CopyingOutputStreamAdaptor::~CopyingOutputStreamAdaptor() { WriteBuffer(); }
 
 bool CopyingOutputStreamAdaptor::Flush() { return WriteBuffer(); }
 

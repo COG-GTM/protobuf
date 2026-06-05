@@ -182,6 +182,18 @@ class PROTOBUF_EXPORT CopyingInputStream {
   PROTOBUF_FUTURE_ADD_EARLY_NODISCARD virtual int Skip(int count);
 };
 
+// Deleter used by the *Adaptor classes below to hold the underlying copying
+// stream in a std::unique_ptr while supporting optional ownership.  The adaptor
+// only frees the stream when ownership has been claimed via
+// SetOwnsCopyingStream(true); otherwise the caller retains ownership.
+template <typename Stream>
+struct MaybeOwnedCopyingStreamDeleter {
+  void operator()(Stream* PROTOBUF_NULLABLE stream) const {
+    if (owns) delete stream;
+  }
+  bool owns = false;
+};
+
 // A ZeroCopyInputStream which reads from a CopyingInputStream.  This is
 // useful for implementing ZeroCopyInputStreams that read from traditional
 // streams.  Note that this class is not really zero-copy.
@@ -206,7 +218,9 @@ class PROTOBUF_EXPORT CopyingInputStreamAdaptor : public ZeroCopyInputStream {
 
   // Call SetOwnsCopyingStream(true) to tell the CopyingInputStreamAdaptor to
   // delete the underlying CopyingInputStream when it is destroyed.
-  void SetOwnsCopyingStream(bool value) { owns_copying_stream_ = value; }
+  void SetOwnsCopyingStream(bool value) {
+    copying_stream_.get_deleter().owns = value;
+  }
 
   // implements ZeroCopyInputStream ----------------------------------
   PROTOBUF_FUTURE_ADD_EARLY_NODISCARD bool Next(const void** data,
@@ -221,9 +235,11 @@ class PROTOBUF_EXPORT CopyingInputStreamAdaptor : public ZeroCopyInputStream {
   // Frees the buffer and resets buffer_used_.
   void FreeBuffer();
 
-  // The underlying copying stream.
-  CopyingInputStream* copying_stream_;
-  bool owns_copying_stream_;
+  // The underlying copying stream.  Optionally owned: the deleter only frees
+  // the stream when SetOwnsCopyingStream(true) has been called.
+  std::unique_ptr<CopyingInputStream,
+                  MaybeOwnedCopyingStreamDeleter<CopyingInputStream>>
+      copying_stream_;
 
   // True if we have seen a permanent error from the underlying stream.
   bool failed_;
@@ -298,7 +314,9 @@ class PROTOBUF_EXPORT CopyingOutputStreamAdaptor : public ZeroCopyOutputStream {
 
   // Call SetOwnsCopyingStream(true) to tell the CopyingOutputStreamAdaptor to
   // delete the underlying CopyingOutputStream when it is destroyed.
-  void SetOwnsCopyingStream(bool value) { owns_copying_stream_ = value; }
+  void SetOwnsCopyingStream(bool value) {
+    copying_stream_.get_deleter().owns = value;
+  }
 
   // implements ZeroCopyOutputStream ---------------------------------
   PROTOBUF_FUTURE_ADD_EARLY_NODISCARD bool Next(void** data,
@@ -321,9 +339,11 @@ class PROTOBUF_EXPORT CopyingOutputStreamAdaptor : public ZeroCopyOutputStream {
   // Frees the buffer.
   void FreeBuffer();
 
-  // The underlying copying stream.
-  CopyingOutputStream* copying_stream_;
-  bool owns_copying_stream_;
+  // The underlying copying stream.  Optionally owned: the deleter only frees
+  // the stream when SetOwnsCopyingStream(true) has been called.
+  std::unique_ptr<CopyingOutputStream,
+                  MaybeOwnedCopyingStreamDeleter<CopyingOutputStream>>
+      copying_stream_;
 
   // True if we have seen a permanent error from the underlying stream.
   bool failed_;
