@@ -1752,6 +1752,132 @@ TEST(ZeroSizeArray, Output) {
   EXPECT_FALSE(output.Next(&data, &size));
 }
 
+// ===================================================================
+// Tests for the optional ownership of the underlying copying stream by
+// CopyingInputStreamAdaptor / CopyingOutputStreamAdaptor.  These verify that
+// the std::unique_ptr-based ownership behaves identically to the previous
+// manual `delete` in the destructor: the adaptor frees the stream iff
+// SetOwnsCopyingStream(true) was called, and the caller retains ownership
+// otherwise.
+
+// CopyingInputStream that serves bytes from an in-memory string and flips a
+// flag when destroyed, so tests can observe whether the adaptor freed it.
+class OwnershipTrackingInputStream : public CopyingInputStream {
+ public:
+  OwnershipTrackingInputStream(std::string data, bool* destroyed)
+      : data_(std::move(data)), destroyed_(destroyed) {}
+  ~OwnershipTrackingInputStream() override { *destroyed_ = true; }
+
+  int Read(void* buffer, int size) override {
+    int n = std::min<int>(size, static_cast<int>(data_.size() - pos_));
+    data_.copy(static_cast<char*>(buffer), n, pos_);
+    pos_ += n;
+    return n;
+  }
+
+ private:
+  std::string data_;
+  size_t pos_ = 0;
+  bool* destroyed_;
+};
+
+// CopyingOutputStream that appends to a string and flips a flag when destroyed.
+class OwnershipTrackingOutputStream : public CopyingOutputStream {
+ public:
+  OwnershipTrackingOutputStream(std::string* out, bool* destroyed)
+      : out_(out), destroyed_(destroyed) {}
+  ~OwnershipTrackingOutputStream() override { *destroyed_ = true; }
+
+  bool Write(const void* buffer, int size) override {
+    out_->append(static_cast<const char*>(buffer), size);
+    return true;
+  }
+
+ private:
+  std::string* out_;
+  bool* destroyed_;
+};
+
+std::string ReadAll(ZeroCopyInputStream* input) {
+  std::string result;
+  const void* data;
+  int size;
+  while (input->Next(&data, &size)) {
+    result.append(static_cast<const char*>(data), size);
+  }
+  return result;
+}
+
+TEST(CopyingStreamAdaptorOwnership, InputAdaptorFreesStreamWhenOwned) {
+  bool destroyed = false;
+  auto* stream = new OwnershipTrackingInputStream("hello world", &destroyed);
+  {
+    CopyingInputStreamAdaptor adaptor(stream);
+    adaptor.SetOwnsCopyingStream(true);
+    EXPECT_EQ(ReadAll(&adaptor), "hello world");
+    EXPECT_FALSE(destroyed);
+  }
+  EXPECT_TRUE(destroyed);
+}
+
+TEST(CopyingStreamAdaptorOwnership,
+     InputAdaptorRetainsCallerOwnershipByDefault) {
+  bool destroyed = false;
+  auto stream =
+      std::make_unique<OwnershipTrackingInputStream>("hello world", &destroyed);
+  {
+    CopyingInputStreamAdaptor adaptor(stream.get());
+    EXPECT_EQ(ReadAll(&adaptor), "hello world");
+  }
+  // The adaptor did not own the stream, so it must still be alive.
+  EXPECT_FALSE(destroyed);
+  stream.reset();
+  EXPECT_TRUE(destroyed);
+}
+
+TEST(CopyingStreamAdaptorOwnership, OutputAdaptorFreesStreamWhenOwned) {
+  bool destroyed = false;
+  std::string out;
+  auto* stream = new OwnershipTrackingOutputStream(&out, &destroyed);
+  {
+    CopyingOutputStreamAdaptor adaptor(stream);
+    adaptor.SetOwnsCopyingStream(true);
+    void* data;
+    int size;
+    ASSERT_TRUE(adaptor.Next(&data, &size));
+    ASSERT_GE(size, 5);
+    memcpy(data, "hello", 5);
+    adaptor.BackUp(size - 5);
+    ASSERT_TRUE(adaptor.Flush());
+    EXPECT_EQ(out, "hello");
+    EXPECT_FALSE(destroyed);
+  }
+  EXPECT_TRUE(destroyed);
+}
+
+TEST(CopyingStreamAdaptorOwnership,
+     OutputAdaptorRetainsCallerOwnershipByDefault) {
+  bool destroyed = false;
+  std::string out;
+  auto stream =
+      std::make_unique<OwnershipTrackingOutputStream>(&out, &destroyed);
+  {
+    CopyingOutputStreamAdaptor adaptor(stream.get());
+    void* data;
+    int size;
+    ASSERT_TRUE(adaptor.Next(&data, &size));
+    ASSERT_GE(size, 5);
+    memcpy(data, "world", 5);
+    adaptor.BackUp(size - 5);
+    ASSERT_TRUE(adaptor.Flush());
+  }
+  EXPECT_EQ(out, "world");
+  // The adaptor did not own the stream, so it must still be alive.
+  EXPECT_FALSE(destroyed);
+  stream.reset();
+  EXPECT_TRUE(destroyed);
+}
+
 }  // namespace
 }  // namespace io
 }  // namespace protobuf

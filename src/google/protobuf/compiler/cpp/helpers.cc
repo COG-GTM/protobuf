@@ -2097,7 +2097,8 @@ static bool HasBootstrapProblem(const FileDescriptor* file,
   // by the protos that are being compiled, ie. file's pool, the unknown fields
   // are converted to extensions.
   DynamicMessageFactory factory(pool);
-  Message* fd_proto = factory.GetPrototype(fd_proto_descriptor)->New();
+  std::unique_ptr<Message> fd_proto(
+      factory.GetPrototype(fd_proto_descriptor)->New());
   ABSL_CHECK(fd_proto->ParseFromString(linkedin_fd_proto.SerializeAsString()));
 
   bool res = HasExtensionFromFile(*fd_proto, file, options,
@@ -2107,7 +2108,6 @@ static bool HasBootstrapProblem(const FileDescriptor* file,
   } else {
     bootstrap_cache.non_cached.insert(file);
   }
-  delete fd_proto;
   return res;
 }
 
